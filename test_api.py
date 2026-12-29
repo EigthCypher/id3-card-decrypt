@@ -96,7 +96,7 @@ DECODE_KEYS = {'cipher_seed', 'raw_hex', 'name', 'car', 'key_number', 'points', 
                'force_end', 'win', 'lose', 'win_cont', 'level', 'vslv_max', 'vs_exp', 'round',
                'tuning', 'bunta_levels', 'areas_beaten', 'time_attack', 'npc_details'}
 TUNING_PARTS = {'pow', 'fsp', 'bon', 'mir', 'sid', 'bmp', 'rsp', 'muf', 'whl', 'stk', 'e1e2'}
-BUNTA_COURSES = {'Akagi', 'Akina', 'Happogahara', 'Irohazaka', 'slot4', 'slot5', 'slot6', 'slot7'}
+BUNTA_COURSES = {'Myogi', 'Usui', 'Akagi', 'Akina', 'Happogahara', 'Irohazaka', 'Shomaru', 'Tsuchisaka'}
 EXTRACT_KEYS = {'name', 'manufacturer', 'car_name', 'car_idx', 'key_number', 'areas_str', 'areas_count',
                 'racer_level', 'card_image', 'points', 'win', 'lose', 'is_manual', 'tuning', 'bunta',
                 'npc_defeated', 'plays_remaining'}

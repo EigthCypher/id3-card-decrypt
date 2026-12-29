@@ -2,7 +2,7 @@
 
 The command-line tools in this repository are for people. Other programs can also import the card modules directly. This file is the contract for them: what stays the same between releases, and how a change is announced.
 
-- **API version:** `id3_common.API_VERSION`, now **1**.
+- **API version:** `id3_common.API_VERSION`, now **2**.
 - **Checked by:** `python3 test_api.py`, which exits 0 if this repository keeps every promise below. Run it before tagging a release; a program that bundles these modules can run it too.
 
 ## Versions and releases
@@ -54,7 +54,7 @@ Every key it returns today is stable (new keys may be added). The ones most prog
 | `is_manual`, `color`, `steering`, `bgm`, `bgm_num`, `navi`, `time_disp`, `force_end` | `int` (option settings) |
 | `win`, `lose`, `win_cont`, `level`, `vslv_max`, `vs_exp`, `round` | `int` (versus / Bunta challenge) |
 | `tuning` | `{part: int}` for `pow fsp bon mir sid bmp rsp muf whl stk e1e2`. In `encode_card` a partial dict changes only the parts given |
-| `bunta_levels` | `{course: int}` for `Akagi Akina Happogahara Irohazaka slot4 slot5 slot6 slot7`. Partial dicts as for `tuning` |
+| `bunta_levels` | `{course: int}` for `Myogi Usui Akagi Akina Happogahara Irohazaka Shomaru Tsuchisaka`. Partial dicts as for `tuning` |
 | `areas_beaten` | `{course name: bool}`, 9 entries in course order |
 | `time_attack`, `npc_details` | Opaque to most programs: compare them, or pass them back to `encode_card` unchanged |
 
@@ -66,4 +66,10 @@ Every name in `id3_common.WORD_FIELDS` is also a key, with an `int` value.
 
 ## Changes
 
+- **API 2** (2026-12-29), after checking every field against the game's decompiled card code:
+  - `bunta_levels`: the keys are now the right courses, `Myogi Usui Akagi Akina Happogahara Irohazaka Shomaru Tsuchisaka`. In API 1 slot 0 (Myogi) was called `Akagi`, slot 1 (Usui) `Akina` and so on. **Convert, don't just rename:** old `Akagi Akina Happogahara Irohazaka slot4..slot7` = new keys in the order above.
+  - `b0_bits_1_3` is now `lcl_ver`, `bc_bits_5_7` is now `use_tbl` (the game's names).
+  - `name` uses the game's character set: digits, kana and symbols are now right. Capital letters did not change. API 1 showed a "2" as a backslash and stored a typed "2" as a hiragana letter. `encode_card` refuses characters the game doesn't have.
+  - Irohazaka direction 1 is `reverse` (was `uphill`).
+  - `npc_details` entries have a `name`.
 - **API 1 (`v1.0`)**: first version of this contract, describing the modules as of commit `3950c17`.

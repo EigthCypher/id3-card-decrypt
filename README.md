@@ -32,7 +32,7 @@ Example `show_card.py` output:
    car          RX-7 SPIRIT R (#23), manual      points 229070
    racer level  8      areas beaten 111111111 (9/9)
    versus       5W 2L, streak 3, level 2, vs_exp 4
-   bunta lv     Akagi=0 Akina=0 Happogahara=0 Irohazaka=0   round 1   plays left 28   NPCs beaten 2/31
+   bunta lv     Myogi=0 Usui=0 Akagi=0 Akina=0 Happogahara=0 Irohazaka=0 Shomaru=0 Tsuchisaka=0   round 1   plays left 28   NPCs beaten 2/31
    tuning       fsp=2 bon=1 mir=2 sid=2 bmp=0 rsp=2 muf=2 whl=2 pow=12 stk=0 e1e2=0
    TA Akagi downhill                 2'31"128   sections 0'43"350  0'32"146  0'39"439  0'36"193
    TA Akagi uphill                   2'42"588   sections 0'42"427  0'41"589  0'35"663  0'42"909
@@ -54,6 +54,7 @@ Example `show_card.py` output:
 | `id3_timeattack.py` | Time-attack records: best times and checkpoint splits |
 | `id3_common.py` | Shared field layout, course and car names, card file I/O |
 | `API.md` | The library contract for programs that import these modules |
+| `FIELD_MAP.md` | What each card field means in the game |
 | `SCOPE.md` | Findings, ROM addresses, open questions, work log |
 | `analysis/` | One-off research tools: an SH-4 disassembler and ROM search helpers |
 
@@ -93,7 +94,7 @@ works. Once decrypted:
 | 0x04-0x08 | Player name |
 | 0x09-0x10 | Status of each of the 31 story NPCs |
 | 0x14-0xA3 | Time-attack records (see below) |
-| 0xA4 | Bunta levels, one per course (8 × 4 bits; first four are Akagi, Akina, Happogahara, Irohazaka) |
+| 0xA4 | Bunta levels, one per course (8 × 4 bits, courses 0-7 in order) |
 | 0xA8 | Areas beaten, key number, car colour, parts settings |
 | 0xAC | Car model, flags, night flags for time-attack slots 0-23 |
 | 0xB0 | Wins, losses, versus experience, flags |
@@ -114,40 +115,26 @@ compressed relative to the total time, and `id3_timeattack.py` walks through
 how. Courses, in the game's numbering: Myogi, Usui, Akagi, Akina,
 Happogahara, Irohazaka, Shomaru, Tsuchisaka, Akina Snow.
 
-**Option settings** (as stored on the card; values marked * are assumed,
-not yet seen on a card):
+**Option settings** (as stored on the card):
 
 | Field | Values |
 |---|---|
-| `bgm` | 0 on, 1 off*, 2 fix* (always plays the song chosen in the menu) |
-| `bgm_num` | the chosen song*; song names not mapped yet |
-| `navi` | 0 on, 1 off*, 2 papercup* |
-| `steering` | in-game setting 1-9 minus 1: 4 = the usual 5, others* |
-| `time_disp` | 0 normal, 1 simple* |
-| `force_end` | forced quit: 0 off, 1 on* |
+| `bgm` | 0 on, 1 off, 2 fix (always plays the song chosen in the menu) |
+| `bgm_num` | the song last chosen, 0-10; 11 = no music |
+| `navi` | 0 on, 1 off, 2 paper cup |
+| `steering` | in-game setting 1-9 minus 1: 4 = the usual 5 |
+| `time_disp` | 0 normal, 1 simple |
+| `force_end` | forced quit: 0 off, 1 on |
 
-## Not yet known
+## What each field means
 
-Every bit the game reads now has a name, but some names don't say what
-they do in play: `objeye`, `ero`, `parts_crs`, `parts_seq`, `wheel_cnt`,
-`wheel_id`, `round`, `level`, `vslv_max`, `e1e2`. The tuning part
-names (`fsp`, `bon`, ...) are the game's abbreviations; their expansions in
-`id3_common.TUNING_PARTS` are guesses.
-
-Also open:
-- Which direction is direction 0 on Akina, Happogahara, Irohazaka,
-  Tsuchisaka and Akina Snow. Akagi (downhill), Myogi and Usui
-  (counterclockwise) and Shomaru (outbound) are confirmed by in-game runs;
-  the rest are assumptions, marked in `id3_common.COURSE_DIRECTIONS`.
-- Word 0xB0 bits 1-3: read by the game (forced to at least 1) but not in
-  its debug dump. 1 on every test card.
-- Word 0xBC bits 5-7 and bytes 0x11-0x13: never read by the game's card
-  parser. Always preserved when a card is rebuilt.
-- What each NPC status value (0-3) means.
-- Name characters other than A-Z and blank.
+`FIELD_MAP.md` explains every field, with the game code that uses it. Nothing
+stored on the card is unknown any more. Bytes 0x11-0x13 are never read by the
+game; they and all other unused bits are kept when a card is rebuilt.
 
 ## Working from the ROM
 
 The ROM is not part of this repo. To repeat the analysis, extract the program
 from the GD-ROM image into `analysis/work/` (git-ignored) as described in
-`SCOPE.md`, then use `analysis/sh4dis.py` and `analysis/find_refs.py`.
+`SCOPE.md`, then use `analysis/sh4dis.py`, `analysis/find_refs.py` and
+`analysis/field_access.py`.

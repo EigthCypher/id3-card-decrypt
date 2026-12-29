@@ -20,7 +20,7 @@ import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from id3_common import (
     AREA_NAMES, COURSE_NAMES, WEATHER_NAMES, TUNING_PARTS, BUNTA_LEVEL_NAMES,
-    direction_name, CAR_MODELS, NPC_STATUS, WORD_FIELDS,
+    direction_name, CAR_MODELS, NPC_NAMES, NPC_STATUS, WORD_FIELDS,
     le_word, get_field, load_and_decrypt, decode_name, known_cards,
     banner, status, run_cli,
 )
@@ -116,12 +116,12 @@ def decode_card_to_dict(data, card_id=None, cipher_seed=0):
     # NPCs: count statuses 2-3 as defeated; list only NPCs with a status.
     npc = decode_npc_flags(data)
     result["npcs_defeated"] = sum(1 for v in npc if v >= 2)
-    result["npc_details"]   = [{"npc": i, "status": NPC_STATUS[v]}
+    result["npc_details"]   = [{"npc": i, "name": NPC_NAMES[i], "status": NPC_STATUS[v]}
                                for i, v in enumerate(npc) if v]
 
     result["time_attack"] = decode_time_attack(data)
 
-    # Word 0xA4: eight 4-bit Bunta levels (ROM 0x0c1ab00a).
+    # Word 0xA4: eight 4-bit Bunta levels, courses 0-7 (ROM 0x0c1ab00a).
     a4 = le_word(data, 0xA4)
     result["bunta_levels"] = {n: (a4 >> (i * 4)) & 0x0F
                               for i, n in enumerate(BUNTA_LEVEL_NAMES)}

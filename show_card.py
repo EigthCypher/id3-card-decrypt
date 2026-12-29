@@ -25,7 +25,7 @@ def show(card_id, path):
     print(f"   racer level  {c['dr_level']}      areas beaten {areas} ({c['areas_beaten_count']}/9)")
     print(f"   versus       {c['win']}W {c['lose']}L, streak {c['win_cont']}, "
           f"level {c['level']}, vs_exp {c['vs_exp']}")
-    bunta = ' '.join(f"{k}={v}" for k, v in c['bunta_levels'].items() if not k.startswith('slot'))
+    bunta = ' '.join(f"{k}={v}" for k, v in c['bunta_levels'].items())
     print(f"   bunta lv     {bunta}   round {c['round']}"
           f"   plays left {c['plays_remaining']}   NPCs beaten {c['npcs_defeated']}/31")
     print(f"   tuning       " + ' '.join(f"{k}={v}" for k, v in c['tuning'].items()))

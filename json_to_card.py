@@ -304,7 +304,8 @@ def encode_card(card_json):
     for stale, new in (("time_val_1", "win"), ("time_val_2", "lose"),
                        ("seed", "points"), ("class", "color"),
                        ("field_a8_9", "objeye"), ("field_a8_13_15", "parts_crs"),
-                       ("field_a8_16_21", "parts_seq"), ("field_b0_1_3", "b0_bits_1_3"),
+                       ("field_a8_16_21", "parts_seq"), ("field_b0_1_3", "lcl_ver"),
+                       ("b0_bits_1_3", "lcl_ver"), ("bc_bits_5_7", "use_tbl"),
                        ("auto_manual", "is_manual"), ("bunta_level", "round"),
                        ("track_nibbles", "bunta_levels")):
         if stale in card_json:

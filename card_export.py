@@ -8,7 +8,7 @@ Decrypts a card file and writes three outputs into the chosen directory:
 
 Usage:
     python3 card_export.py <cardfile>
-    python3 card_export.py <cardfile> --outdir /tmp/export
+    python3 card_export.py <cardfile> --outdir exported
 
 extract_fields() is part of the library API: its name and dict keys are
 promised in API.md and checked by test_api.py.

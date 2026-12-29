@@ -22,18 +22,18 @@ Card data layout (195-byte decrypted buffer; "word" = little-endian u32).
 Names in quotes are the game's own, from its debug card dump; the bits
 that feed each one come from the game's card parser (ROM 0x0c1aaa20).
     0x00-0x03   "Points" (whole word)
-    0x04-0x08   Player name (5 bytes, char = byte - 0x61, 0xDC = blank)
-    0x09-0x10   NPC status (8 bytes, 2 bits/NPC, 31 NPCs)
+    0x04-0x08   Player name (5 bytes, characters: NAME_CHARS, 0xDC = blank)
+    0x09-0x10   Rival record (8 bytes, 2 bits/NPC, 31 NPCs; see NPC_STATUS)
     0x11-0x13   never read by the game (zero on every test card)
     0x14-0xA3   Time-attack bitstream -- see id3_timeattack.py
-    0xA4        Bunta levels: 8 x 4 bits; the first four ("b_lv_hd/df/vh/uh")
-                are Akagi, Akina, Happogahara, Irohazaka
+    0xA4        Bunta levels: 8 x 4 bits, courses 0-7 in order
+                ("b_lv_ez/nm/hd/df/vh/uh/sy/tu")
     0xA8        "conqPrt" areas beaten (bits 0-8), "objeye" (9),
                 "color" (10-12), "partsCrs" (13-15), "partsSeq" (16-21),
                 "key" key number (22-31)
     0xAC        isNight for TA slots 0-23 (bits 0-23), "carMdlID" (24-29),
                 "unusable" (30), "tunecomp" (31)
-    0xB0        "maintcomp" (0), unnamed (1-3), "ero" (4), "vs_exp" (5-11),
+    0xB0        "maintcomp" (0), "lcl_ver" (1-3), "ero" (4), "vs_exp" (5-11),
                 "win" (12-21), "lose" (22-31)
     0xB4        "level" (0-6), "win_cont" (7-13), "isManual" (14),
                 "wheelcnt" (15-16), "bgm" (17-18), "bgm_num" (19-22),
@@ -41,10 +41,12 @@ that feed each one come from the game's card parser (ROM 0x0c1aaa20).
                 "forceend" (30), "tunedoff" (31)
     0xB8        tuning parts 0-7 (3 bits each), part 9 (24-26),
                 "dr_level" = racer level (27-31)
-    0xBC        "vslv_max" (0-4), never read (5-7), tuning part 10 (8-9),
+    0xBC        "vslv_max" (0-4), "use_tbl" (5-7), tuning part 10 (8-9),
                 "useNum" plays remaining (10-16), tuning part 8 (17-22),
                 "round" (23-26, capped at 7), "wheelid" (27-31)
     0xC0-0xC1   isNight for TA slots 24-35 (bits 0-11)
+    0xC2        "reserved", always 0. In the game it is 16 bits and the record
+                199 bytes, but the card has room for 195: the rest is lost.
 """
 
 import os, struct, sys
@@ -55,7 +57,7 @@ import os, struct, sys
 # API.md promises changes in a way that can break a program importing these
 # modules (a removed or renamed function or key, a changed meaning). Adding
 # functions or keys does not change it. Release tags are v<API_VERSION>.<n>.
-API_VERSION = 1
+API_VERSION = 2
 
 # Files a program needs at run time. They use only the standard library and
 # each other. Everything else in this repository (command-line tools, tests,
@@ -85,23 +87,22 @@ COURSE_NAMES = [
 
 # What direction 0/1 means on each course.  Courses use different pairs
 # (downhill/uphill, inbound/outbound, clockwise/counterclockwise), and the
-# names are drawn as images in-game, so they can't be read from the ROM.
-# Fill in as they're confirmed; unknown courses show "dir0"/"dir1".
+# names are drawn as images in-game. Which image goes with which course and
+# direction is in the ROM (0x0c2fc994, two words per course: 0/1 for Myogi and
+# Usui, 2/3 for Akagi, Akina and Akina Snow, 4/5 for Happogahara, Shomaru and
+# Tsuchisaka, 2/6 for Irohazaka). The runs below fix what 0, 2 and 4 say, so
+# every course is certain. Image 6 is "REVERSE", used only by Irohazaka.
 #   Akagi: dir0 = downhill (GRIFF's confirmed Akagi downhill time is dir0).
 #   Myogi, Usui: dir0 = counterclockwise; Shomaru: dir0 = outbound.
 #   Confirmed by runs the user made on a fresh card (LILY, 2026-11-22):
 #   Myogi CCW, Usui CCW, Shomaru outbound all landed in dir0.
-#   Not yet run: Akina, Irohazaka, Akina Snow assumed dir0 = downhill like
-#   Akagi; Happogahara, Tsuchisaka assumed dir0 = outbound like Shomaru.
-#   (An earlier guess at the in-game menu order had Myogi/Usui the wrong
-#   way round, so menu order is no guide.)
 COURSE_DIRECTIONS = {
     0: ("counterclockwise", "clockwise"),    # Myogi (confirmed)
     1: ("counterclockwise", "clockwise"),    # Usui (confirmed)
     2: ("downhill", "uphill"),     # Akagi (confirmed)
     3: ("downhill", "uphill"),     # Akina
     4: ("outbound", "inbound"),    # Happogahara
-    5: ("downhill", "uphill"),     # Irohazaka
+    5: ("downhill", "reverse"),    # Irohazaka
     6: ("outbound", "inbound"),    # Shomaru (confirmed)
     7: ("outbound", "inbound"),    # Tsuchisaka
     8: ("downhill", "uphill"),     # Akina Snow
@@ -118,8 +119,8 @@ def direction_name(course, direction):
 # labels the passes "DRY" and "RAIN" (ROM 0x0c16775a).
 WEATHER_NAMES = ("dry", "wet")
 
-# Areas-beaten bits (word 0xA8 bits 0-8) are assumed to use the same
-# course numbering.  This is inferred, not traced (see SCOPE.md).
+# Areas-beaten bits (word 0xA8 bits 0-8) use the same course numbering
+# (decoder ROM 0x0c1aaa20, area = course in rival_all_beaten_in_area).
 AREA_NAMES = COURSE_NAMES
 
 
@@ -132,36 +133,38 @@ AREA_NAMES = COURSE_NAMES
 # their bit positions come from the card parser at ROM 0x0c1aadca.
 WORD_FIELDS = {
     "points":          (0x00, 0, 32),   # "Points"
-    "objeye":          (0xA8, 9, 1),    # "objeye"
-    "color":           (0xA8, 10, 3),   # "color" (car colour?)
-    "parts_crs":       (0xA8, 13, 3),   # "partsCrs"
-    "parts_seq":       (0xA8, 16, 6),   # "partsSeq"
+    # Meanings below are from code and screen textures; FIELD_MAP.md has the
+    # evidence and a confidence for each.
+    "objeye":          (0xA8, 9, 1),    # "objeye", camera view (VIEW button): 0 = driver's view, 1 = behind the car
+    "color":           (0xA8, 10, 3),   # "color", body colour on the colour-select screen (0-4)
+    "parts_crs":       (0xA8, 13, 3),   # "partsCrs", customization option: NORMAL or OPTION A-D ("ShopNum")
+    "parts_seq":       (0xA8, 16, 6),   # "partsSeq", step reached in that option, then maintenance steps
     "key_number":      (0xA8, 22, 10),  # "key", 3-digit key number printed on the card
-    "unusable":        (0xAC, 30, 1),   # "unusable"
-    "tune_comp":       (0xAC, 31, 1),   # "tunecomp"
-    "maint_comp":      (0xB0, 0, 1),    # "maintcomp"
-    "b0_bits_1_3":     (0xB0, 1, 3),    # not in the debug dump; the game forces it to >= 1
-    "ero":             (0xB0, 4, 1),    # "ero"
-    "vs_exp":          (0xB0, 5, 7),    # "vs_exp", versus experience
-    "win":             (0xB0, 12, 10),  # "win", versus wins
-    "lose":            (0xB0, 22, 10),  # "lose", versus losses
-    "level":           (0xB4, 0, 7),    # "level" (1-2 on test cards; versus level?)
-    "win_cont":        (0xB4, 7, 7),    # "win_cont", current win streak
-    "is_manual":       (0xB4, 14, 1),   # "isManual", transmission (1 on every test card)
-    "wheel_cnt":       (0xB4, 15, 2),   # "wheelcnt"
-    "bgm":             (0xB4, 17, 2),   # "bgm", music mode: 0 = on; 1 = off, 2 = fix (1 and 2 assumed)
-    "bgm_num":         (0xB4, 19, 4),   # "bgm_num", song picked in-game, presumably the one "fix" plays
-    "navi":            (0xB4, 23, 2),   # "navi": 0 = on; 1 = off, 2 = papercup (1 and 2 assumed)
-    "steering":        (0xB4, 25, 4),   # "steering": in-game setting 1-9, stored as setting - 1 (4 = the usual 5)
-    "time_disp":       (0xB4, 29, 1),   # "timedisp", time display: 0 = normal, 1 = simple (inferred)
-    "force_end":       (0xB4, 30, 1),   # "forceend", forced quit: 0 = off, 1 = on (inferred)
-    "tuned_off":       (0xB4, 31, 1),   # "tunedoff"
-    "dr_level":        (0xB8, 27, 5),   # "dr_level" = racer level (0-31)
-    "vslv_max":        (0xBC, 0, 5),    # "vslv_max", highest versus level reached?
-    "bc_bits_5_7":     (0xBC, 5, 3),    # never read by the game's card parser
-    "plays_remaining": (0xBC, 10, 7),   # "useNum", plays left before the card expires
-    "round":           (0xBC, 23, 4),   # "round" (the game caps it at 7)
-    "wheel_id":        (0xBC, 27, 5),   # "wheelid"
+    "unusable":        (0xAC, 30, 1),   # "unusable", old card that has been replaced by a new one; the game refuses it
+    "tune_comp":       (0xAC, 31, 1),   # "tunecomp", "CUSTOMIZATION COMPLETE!!"
+    "maint_comp":      (0xB0, 0, 1),    # "maintcomp", every maintenance step done
+    "lcl_ver":         (0xB0, 1, 3),    # "lcl_ver", colour revision, always 1 in Ver.3 (0 is read as 1), see FIELD_MAP.md
+    "ero":             (0xB0, 4, 1),    # "ero", the player entered a rude name and the game replaced it with SEGA
+    "vs_exp":          (0xB0, 5, 7),    # "vs_exp", versus experience 0-99 (over 99: level up)
+    "win":             (0xB0, 12, 10),  # "win", versus wins (capped at 999)
+    "lose":            (0xB0, 22, 10),  # "lose", versus losses (capped at 999)
+    "level":           (0xB4, 0, 7),    # "level", BATTLE LEVEL (versus level, 0-99)
+    "win_cont":        (0xB4, 7, 7),    # "win_cont", consecutive versus wins (reset by a loss, capped at 99)
+    "is_manual":       (0xB4, 14, 1),   # "isManual", transmission: 1 = MT, 0 = AT
+    "wheel_cnt":       (0xB4, 15, 2),   # "wheelcnt", races since the last wheel offer (0-2)
+    "bgm":             (0xB4, 17, 2),   # "bgm", BGM option: 0 = ON, 1 = OFF, 2 = FIX (always play bgm_num)
+    "bgm_num":         (0xB4, 19, 4),   # "bgm_num", song last picked: 0-10, 11 = no music
+    "navi":            (0xB4, 23, 2),   # "navi", NAVIGATION WINDOW: 0 = ON, 1 = OFF, 2 = PAPER CUP
+    "steering":        (0xB4, 25, 4),   # "steering", STEERING (LOOSE-STIFF) 1-9, stored as setting - 1 (4 = the usual 5)
+    "time_disp":       (0xB4, 29, 1),   # "timedisp", TIME DISPLAY: 0 = NORMAL, 1 = SIMPLE
+    "force_end":       (0xB4, 30, 1),   # "forceend", FORCED QUIT: 0 = off, 1 = on
+    "tuned_off":       (0xB4, 31, 1),   # "tunedoff", never used: every Ver.2 and Ver.3 program only copies it
+    "dr_level":        (0xB8, 27, 5),   # "dr_level" = racer level (0-31) = stars printed on the card
+    "vslv_max":        (0xBC, 0, 5),    # "vslv_max", highest versus level reached (capped at 30)
+    "use_tbl":         (0xBC, 5, 3),    # "use_tbl", table of section shares used for the times; always 1
+    "plays_remaining": (0xBC, 10, 7),   # "useNum", plays left until the NEXT INSPECTION (card renewal)
+    "round":           (0xBC, 23, 4),   # "round", Legend of the Street loops completed (capped at 7)
+    "wheel_id":        (0xBC, 27, 5),   # "wheelid", entry in the car's wheel list that is offered, or was fitted last
 }
 
 
@@ -253,28 +256,30 @@ CAR_MANUFACTURER[34] = "MAZDA"
 # Tuning part names, in the order of card_to_json.decode_tuning's 11 slots
 # (game debug-dump labels; the expansions in brackets are guesses).
 TUNING_PARTS = [
-    "fsp",   # [front spoiler]
-    "bon",   # [bonnet]
-    "mir",   # [mirrors]
-    "sid",   # [side skirts]
-    "bmp",   # [bumper]
-    "rsp",   # [rear spoiler]
-    "muf",   # [muffler]
-    "whl",   # [wheels]
-    "pow",   # [power / engine tune] - 6 bits
-    "stk",   # [stickers]
-    "e1e2",  # "e1, e2" - 2 bits
+    # Confirmed from the game's tuning messages (per-car tables at ROM
+    # 0x0c30ecd0).  Each value counts upgrades of that slot (0 = stock).
+    "fsp",   # front spoiler (some cars: fog lamps, aero set, full fender kit)
+    "bon",   # hood / carbon hood / aero hood (some cars: hardtop, intercooler scoop)
+    "mir",   # mirrors
+    "sid",   # side skirt (some cars: over fender)
+    "bmp",   # rear bumper (some cars: carbon trunk, mud guard)
+    "rsp",   # rear spoiler
+    "muf",   # muffler
+    "whl",   # wheels
+    "pow",   # engine STEP1-5, then 6-63 maintenance steps ("PK_POWER"). 6 bits.
+             # Also adds top speed in the race: +0.3 km/h per STEP (1-5),
+             # +0.03 per maintenance step (table 0x0c28866c).
+    "stk",   # sticker (team stickers, smoke film)
+    "e1e2",  # "e1, e2" ("PK_OTHER"): bit 0 = the special last engine step of some
+             # cars is fitted, bit 1 = never set by any Ver.2 or Ver.3 program
 ]
 
-# The eight 4-bit Bunta levels in word 0xA4 (stored at RAM 0x0c31cdd4),
-# one per course.  The debug dump names the first four b_lv_hd/df/vh/uh,
-# using the game's internal course codes.  Those codes come from the course
-# model folders (k_ez, s_nm, h_hd, k_df, s_vh, s_uh, n_sy, k_tu), which are
-# listed in course-number order: EZ Myogi, NM Usui, HD Akagi, DF Akina,
-# VH Happogahara, UH Irohazaka, SY Shomaru, TU Tsuchizaka (and DFA = Akina
-# Snow).  Slots 4-7 aren't named anywhere; they're left numbered.
-BUNTA_LEVEL_NAMES = ["Akagi", "Akina", "Happogahara", "Irohazaka",
-                     "slot4", "slot5", "slot6", "slot7"]
+# The eight 4-bit Bunta levels in word 0xA4 (stored at RAM 0x0c31cdd4), one
+# per course in course order.  The game's Ver.3 dump (ROM 0x0c1ac680) calls
+# them b_lv_ez/nm/hd/df/vh/uh/sy/tu, its internal course codes.  Akina Snow
+# has none.  (Until API 1 these names started at Akagi: the four names of the
+# Ver.2 dump were taken for the first four slots.)
+BUNTA_LEVEL_NAMES = COURSE_NAMES[:8]
 
 # Car index → card-print background image filename.  Cars not listed get
 # card<N>.png chosen from the index (see card_export.extract_fields).
@@ -297,14 +302,34 @@ def known_cards():
 
 # NPC status codes stored as 2-bit values in the card (bytes 0x09-0x10,
 # 4 NPCs per byte, lowest bits first).  The 31 NPCs are listed by name in
-# the ROM at 0x0c26f48c (ITSUKI, KENJI, SHINGO, ... BUNTA), probably in
-# flag order.  The meaning of each status value is unconfirmed.
+# the ROM at 0x0c26f59c, in flag order (NPC_NAMES).  From the game's card
+# encoder (ROM 0x0c1aa4ec) the values mean:
+# 0 = never raced, 1 = raced but never beaten, 2 = beaten once,
+# 3 = beaten twice or more.  The names below are kept as they are so JSON
+# written by earlier versions still loads.  When every area and Bunta
+# (NPC 30) is done, the game clears all 31 and adds 1 to "round".
 NPC_STATUS = {
     0: "not_encountered",
     1: "encountered",
     2: "defeated_stage_1",
     3: "defeated_stage_2",
 }
+
+# The 31 rivals, spelled as in the ROM's list.  A number is a later meeting
+# with the same driver (KEISUKE2 = second race against Keisuke).
+NPC_NAMES = [
+    "ITSUKI", "KENJI", "SHINGO",                             # Myogi
+    "TORU", "ATSUO", "MAKO",                                 # Usui
+    "TOKYO", "KENTA", "KEISUKE1",                            # Akagi
+    "IKETANI", "NAKAZATO", "SUDO1", "RYOSUKE1", "TAKUMI1",   # Akina
+    "SEIJI", "SUDO2", "KAI",                                 # Irohazaka
+    "MIKI",                                                  # Akina Snow
+    "DAIKI", "SAKAI", "TOMO",                                # Happogahara
+    "NOBUHIKO", "SAKAMOTO", "WATARU",                        # Shomaru
+    "KYOKO", "RYOSUKE2", "EVO5", "EVO6",                     # Tsuchisaka
+    "KEISUKE2", "TAKUMI2",                                   # Tsuchisaka, unlocked later
+    "BUNTA",                                                 # Akina, last
+]
 
 # ─── low-level helpers ────────────────────────────────────────────────
 
@@ -418,65 +443,67 @@ def frame_checksum(frame):
 # (e.g. "TAK" is stored b5 a2 ac dc dc), and the game prints it as a space.
 NAME_BLANK = 0xDC
 
+# The game's own character set: NAME_CHARS[byte] is what the game draws for
+# that name byte (table of Shift-JIS strings at ROM 0x0c25ec6c).  The ROM's
+# full-width letters, digits and symbols are written here as plain ASCII.
+# Both alphabets have a long-vowel mark that looks the same; the hiragana one
+# (0x88) is written half-width so that every byte keeps its own character.
+NAME_CHARS = (
+    "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨッラリルレロワヲン"  # 0x00
+    "ャュョァィゥェォーガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポ"                          # 0x2f
+    "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよっらりるれろわをん"  # 0x51
+    "ゃゅょぁぃぅぇぉｰがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ"                          # 0x80
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"                                                                # 0xa2
+    "1234567890"                                                                                # 0xbc
+    "<>+*-=;:/\\_|.×○!?()@^~"                                                                    # 0xc6
+    " "                                                                                         # 0xdc
+)
+_NAME_BYTES = {ch: byte for byte, ch in enumerate(NAME_CHARS)}
+
 
 def decode_name(data, offset=0x04, length=5):
     """Decode the 5-byte player name starting at *offset*.
 
-    Letters are stored as (ASCII code + 0x61): 0xA2 = 'A' ... 0xBB = 'Z'.
+    Each byte is a position in the game's character set (NAME_CHARS).
     0xDC is a blank; trailing blanks (padding) are dropped.
-    Other bytes that don't land on printable ASCII are shown as a hex
-    escape, \\xNN (4 characters), which encode_name() turns back into
-    the same byte, so decode -> encode always gives the original 5 bytes.
-    (Bytes 0xBC-0xDB are probably symbols in the game's own character set;
-    e.g. card_4E8qSQ has 0xBD, which this formula shows as a backslash.)
+    Bytes above 0xDC are not characters (the game reads 0xDE and up as a
+    blank) and are shown as a hex escape, \\xNN, which encode_name() turns
+    back into the same byte, so decode -> encode always gives the original
+    5 bytes.  The set has no small Latin letters, so a backslash followed by
+    "x" can only be an escape.
     """
     raw = data[offset:offset+length]
     # Trailing blanks are padding; anything before them is shown.
     end = len(raw)
     while end and raw[end - 1] == NAME_BLANK:
         end -= 1
-    chars = []
-    for i, b in enumerate(raw[:end]):
-        c = b - 0x61
-        if b == NAME_BLANK:
-            chars.append(' ')
-        elif 0x21 <= c < 0x7f and not (c == 0x5C and _looks_like_escape(raw, i)):
-            chars.append(chr(c))
-        else:
-            # Not printable, or 0x81 (= ASCII space, but the game's blank
-            # is 0xDC), or a backslash that would read as the start of an
-            # escape: show the byte itself.
-            chars.append(f'\\x{b:02x}')
-    return ''.join(chars)
-
-
-def _looks_like_escape(raw, i):
-    """True if the bytes after a backslash at raw[i] decode as 'x' + 2 hex
-    digits, so the backslash must itself be escaped to stay unambiguous."""
-    nxt = ''.join(chr(b - 0x61) if 0x21 <= b - 0x61 < 0x7f else '?' for b in raw[i + 1:i + 4])
-    return len(nxt) == 3 and nxt[0] == 'x' and all(ch in '0123456789abcdefABCDEF' for ch in nxt[1:])
+    return ''.join(NAME_CHARS[b] if b <= NAME_BLANK else f'\\x{b:02x}' for b in raw[:end])
 
 
 def encode_name(name, length=5):
     """Encode a player name string back to card bytes.
 
-    Each character is stored as (ASCII code + 0x61); spaces and padding
-    use the game's blank byte 0xDC.  \\xNN (as decode_name writes it)
-    stores byte NN as-is.  Raises ValueError for a name longer than 5
-    characters or a character outside printable ASCII.
+    Takes the characters of NAME_CHARS (capital letters, digits, kana, some
+    symbols); full-width letters, digits and symbols count as their ASCII
+    form.  "{" is accepted as a blank, as older versions of these tools wrote
+    it.  \\xNN (as decode_name writes it) stores byte NN as-is.  Raises
+    ValueError for a name longer than 5 characters or a character the game
+    doesn't have.
     """
     import re
     out = bytearray()
     for esc, ch in re.findall(r'\\x([0-9a-fA-F]{2})|(.)', name, re.S):
         if esc:
             out.append(int(esc, 16))
-        elif ch == ' ':
-            out.append(NAME_BLANK)
-        elif 0x21 <= ord(ch) < 0x7f:
-            out.append(ord(ch) + 0x61)
-        else:
-            raise ValueError(f"name {name!r}: {ch!r} can't be stored on a card "
-                             f"(printable ASCII only, or \\xNN for a raw byte)")
+            continue
+        if '\uff01' <= ch <= '\uff5e':          # full-width -> ASCII
+            ch = chr(ord(ch) - 0xFEE0)
+        if ch in '{\u3000':
+            ch = ' '
+        if ch not in _NAME_BYTES:
+            raise ValueError(f"name {name!r}: the game has no character {ch!r} (capital "
+                             f"letters, digits, kana and some symbols, or \\xNN for a raw byte)")
+        out.append(_NAME_BYTES[ch])
     if len(out) > length:
         raise ValueError(f"name {name!r} is {len(out)} characters; the card holds {length}")
     out += bytes([NAME_BLANK] * (length - len(out)))

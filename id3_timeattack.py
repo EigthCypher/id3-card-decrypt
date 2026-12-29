@@ -81,7 +81,7 @@ RECENT_COUNT = 8               # how many slots keep checkpoint splits
 BITS_SLOT = 6                  # a slot id (0-35) fits in 6 bits
 BITS_TIME = 19                 # a total time, raw (see "Time units")
 BITS_SPLIT = 17                # one compressed checkpoint
-NO_SPLIT = (1 << BITS_SPLIT) - 1   # 0x1FFFF, all ones: the game's "no checkpoint"
+NO_SPLIT = (1 << BITS_SPLIT) - 1   # 0x1FFFF, all ones: what the game writes in a slot without a time
 
 RAW_TO_UNITS = 4               # stored total = units >> 2, so units = raw * 4
 
@@ -285,8 +285,10 @@ def dequantise(raw, T, nsec, width=BITS_SPLIT):
 def decode_split(raw, T, course, direction, k):
     """Time at checkpoint k (1 = first inner checkpoint), in units.
 
-    Returns None if the card has nothing for it (0, or the game's
-    all-ones "no checkpoint" value 0x1FFFF).
+    Returns None if the card has nothing for it: a slot without a time
+    (T = 0), or a stored 0, which the game writes for a time without
+    sections.  NO_SPLIT together with a time is an ordinary value (the very
+    top of the range), as in the game.
 
         checkpoint = dequantised - T/sections + T * (fraction of course
                                                     covered by section k)
@@ -295,8 +297,6 @@ def decode_split(raw, T, course, direction, k):
     position.  This inverts the game's encoder at ROM 0x0c1ab3f6, using
     the same rounding (whole-number divide, 32-bit float multiply).
     """
-    if raw == NO_SPLIT:
-        return None
     nsec = SECTIONS[course]
     d = dequantise(raw, T, nsec)
     if d == 0:
@@ -438,6 +438,10 @@ def readable_times(rec):
         # section k.
         cps = [decode_split(raw, T, rec['course'], rec['direction'], k + 1)
                for k, raw in enumerate(rec['split_raw'])]
+        if None in cps:
+            # One missing checkpoint: the game drops all of them ("too late",
+            # ROM 0x0c1ab9c0).
+            cps = [None] * len(cps)
         out['checkpoints'] = [format_units(c) for c in cps]
         # Section times are the gaps between consecutive marks:
         # start (0), each checkpoint, finish (T).  Like the game, cut each
