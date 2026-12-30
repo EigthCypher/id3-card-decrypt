@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Hex dump selected cards' plaintext. usage: hexdump.py card_id [...]"""
+"""Hex dump selected cards' plaintext. usage: hexdump.py card_id [...]
+Run dump_all.py first: it writes the plaintexts.json read here."""
 import sys, os, json
 pts = json.load(open(os.path.join(os.path.dirname(__file__), 'plaintexts.json')))
 for cid in sys.argv[1:]:

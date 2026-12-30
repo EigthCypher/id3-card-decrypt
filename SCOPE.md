@@ -19,13 +19,13 @@ and comment the decryption so it can be followed without a crypto background.
 | 1 | Decrypt all test cards, tabulate fields | done (`analysis/dump_all.py`) |
 | 2 | Best times per course (19-bit totals) | **done** — seconds = raw/1500 (Ver.3 encoder `0x0c1ac640`), in `id3_timeattack.py` |
 | 3 | Section splits (17-bit) | **done** — checkpoint times decoded exactly per ROM; all 26 cards give increasing checkpoints and plausible sections |
-| 4 | Racer level | **found** — `dr_level` = word 0xB8 bits 27–31; see below. Needs in-game confirmation that this is the number shown as racer level |
+| 4 | Racer level | **found** — `dr_level` = word 0xB8 bits 27–31; the stars printed on the card (`FIELD_MAP.md`) |
 | 5 | Comment the cipher step by step | done — `id3_cipher.py` rewritten with plain-language comments, logic unchanged (verified: identical plaintexts for all 26 cards, 26/26 re-encrypt byte-identical; now checked by `test_roundtrip.py`) |
 | 6 | Update `card_to_json.py` / `json_to_card.py` with new findings | done — plus `card_export.py`, `reset_plays.py`, new `show_card.py`; `test_roundtrip.py` passes 26/26 |
 | 7 | Map the rest of the named card fields | done, see `FIELD_MAP.md`; checked against the running card code 2026-12-29 |
 | 8 | Fix stale Mac paths so tests run here | done — `id3_common.known_cards()` reads `test_cards/` (override `$ID3_TEST_CARDS`) |
-| 9 | Explain the last unmapped bits | **done** — every bit the card parser reads is named (see "Full field map"); left: 0xB0 bits 1-3 (read, unnamed, always 1), 0xBC bits 5-7 and bytes 0x11-0x13 (never read) |
-| 10 | Name the courses / directions / variant | **courses done** (see below). Variant = weather (0 dry / 1 wet, debug loop labels DRY/RAIN at `0x0c16775a`). Direction pairs differ per course (downhill/uphill, inbound/outbound, clockwise/counterclockwise — per the user); labels are images, not in the ROM text. Confirmed: Akagi dir0 = downhill; Myogi dir0 = counterclockwise, Usui dir0 = counterclockwise, Shomaru dir0 = outbound (test runs on the LILY card). Assumed: Akina, Irohazaka, Akina Snow dir0 = downhill; Happogahara, Tsuchisaka dir0 = outbound. Table: `id3_common.COURSE_DIRECTIONS`. Areas-beaten bit order assumed = course order (not traced) |
+| 9 | Explain the last unmapped bits | **done** — every bit the card parser reads is named and explained in `FIELD_MAP.md`; bytes 0x11-0x13 are never read |
+| 10 | Name the courses / directions / variant | **courses done** (see below). Variant = weather (0 dry / 1 wet, debug loop labels DRY/RAIN at `0x0c16775a`). Direction pairs differ per course (downhill/uphill, inbound/outbound, clockwise/counterclockwise — per the user); labels are images, not in the ROM text. Confirmed: Akagi dir0 = downhill; Myogi dir0 = counterclockwise, Usui dir0 = counterclockwise, Shomaru dir0 = outbound (test runs on the LILY card). The others follow from the ROM's image table (`0x0c2fc994`), see `id3_common.COURSE_DIRECTIONS` |
 | 12 | Name character set | done 2026-12-29: ROM table `0x0c25ec6c`, `id3_common.NAME_CHARS`. 0xBC-0xC5 are the digits 1-9, 0 (card_4E8qSQ is TEST2) |
 | 11 | Word 0xB4 bit 14 | **done** — it is `isManual` |
 
@@ -287,3 +287,5 @@ ROM. If an opportunity comes up, these would confirm the findings:
   Named: `lcl_ver`, `use_tbl`. API 2. Older statements above that say otherwise are history.
 - 2026-12-29: Last fields settled by comparing eight Ver.2 and Ver.3 programs (`analysis/field_access.py`): `lcl_ver` is a colour
   revision mark that Ver.2 rev.A added for the Integra's new colours; `tunedoff` and e2 are never used. See FIELD_MAP.md.
+- 2026-12-29: Cleanup pass, no change to any decoded value. `encode_card` now raises `ValueError` (as `API.md` promises) for values of
+  the wrong kind too; in 9 cases it was another exception. `test_api.py` checks that, and its check of the `car` keys was too weak.

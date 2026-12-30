@@ -328,6 +328,17 @@ def format_units(units):
     return format_ms(units_to_ms(units))
 
 
+def _is_slot(value):
+    """True if value is a whole number that is a slot id (0-35)."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < SLOT_COUNT
+
+
+def _stream_order(recent):
+    """The order of the 36 records in the stream: the recent slots first,
+    then every other slot id from lowest to highest."""
+    return recent + [s for s in range(SLOT_COUNT) if s not in recent]
+
+
 def read_records(data):
     """Read the whole time-attack bitstream.
 
@@ -345,12 +356,8 @@ def read_records(data):
     count = r.read(BITS_SLOT)
     recent = [r.read(BITS_SLOT) for _ in range(RECENT_COUNT)]
 
-    # The records come in this order: recent slots first, then every
-    # other slot id from lowest to highest.
-    order = recent + sorted(s for s in range(SLOT_COUNT) if s not in recent)
-
     records = []
-    for pos, slot in enumerate(order):
+    for pos, slot in enumerate(_stream_order(recent)):
         course, direction, variant = slot_info(slot)
         rec = dict(slot=slot, course=course, direction=direction, variant=variant,
                    recent=pos < RECENT_COUNT, time_raw=r.read(BITS_TIME))
@@ -371,18 +378,26 @@ def write_records(count, recent, records, base=None):
     stream; the unused bits after the last record are kept from it.
 
     Raises ValueError if `recent` isn't 8 different slot ids, a record's
-    slot is invalid or repeated, or a value doesn't fit its bits.
+    slot is invalid or repeated, or a value doesn't fit its bits or isn't
+    of the right kind (the lists come from a JSON file someone may have
+    edited).
     """
+    if not isinstance(recent, (list, tuple)):
+        raise ValueError(f"recent_slots: expected a list, got {recent!r}")
     recent = list(recent)
+    for s in recent:
+        if not _is_slot(s):
+            raise ValueError(f"recent_slots: {s!r} is not a slot id (0-{SLOT_COUNT - 1})")
     if len(recent) != RECENT_COUNT or len(set(recent)) != RECENT_COUNT:
         raise ValueError(f"recent_slots must be {RECENT_COUNT} different slot ids, got {recent}")
-    for s in recent:
-        if isinstance(s, bool) or not isinstance(s, int) or not 0 <= s < SLOT_COUNT:
-            raise ValueError(f"recent_slots: {s!r} is not a slot id (0-{SLOT_COUNT - 1})")
+    if not isinstance(records, (list, tuple)):
+        raise ValueError(f"time attack slots: expected a list, got {records!r}")
     by_slot = {}
     for rec in records:
+        if not isinstance(rec, dict):
+            raise ValueError(f"time attack slots: expected an object per slot, got {rec!r}")
         slot = rec.get('slot')
-        if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot < SLOT_COUNT:
+        if not _is_slot(slot):
             raise ValueError(f"time attack slot {slot!r} is not a slot id (0-{SLOT_COUNT - 1})")
         if slot in by_slot:
             raise ValueError(f"time attack slot {slot} appears twice")
@@ -392,13 +407,14 @@ def write_records(count, recent, records, base=None):
     w.write(count, BITS_SLOT, "recent_count")
     for s in recent:
         w.write(s, BITS_SLOT, "recent slot")
-    order = recent + sorted(s for s in range(SLOT_COUNT) if s not in recent)
-    for pos, slot in enumerate(order):
+    for pos, slot in enumerate(_stream_order(recent)):
         rec = by_slot.get(slot, {})
         w.write(rec.get('time_raw', 0), BITS_TIME, f"slot {slot} time_raw")
         if pos < RECENT_COUNT:
             n = SECTIONS[slot_info(slot)[0]] - 1
             splits = rec.get('split_raw', [NO_SPLIT] * n)
+            if not isinstance(splits, (list, tuple)):
+                raise ValueError(f"slot {slot} split_raw: expected a list, got {splits!r}")
             if len(splits) > n:
                 raise ValueError(f"slot {slot} split_raw has {len(splits)} values; "
                                  f"this course has {n} checkpoints")

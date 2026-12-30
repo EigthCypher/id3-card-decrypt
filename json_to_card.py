@@ -5,8 +5,8 @@ Reads a JSON card object (as produced by card_to_json.py), packs every
 known field back into the 195-byte plaintext, encrypts it with the
 original cipher seed, and writes a valid card file.
 
-raw_hex (the original plaintext) is used as the starting point, so bytes
-nobody has decoded yet survive untouched.  Known fields are then written
+raw_hex (the original plaintext) is used as the starting point, so the
+few bits the game never uses survive untouched.  Known fields are then written
 over it.  Partial edits are fine: {"tuning": {"pow": 20}} changes only
 pow, and the other tuning parts keep their values (same for bunta_levels
 and areas_beaten).
@@ -35,10 +35,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from id3_common import (
     AREA_NAMES, WORD_FIELDS, TUNING_PARTS, BUNTA_LEVEL_NAMES,
     le_word, set_le_word, set_field, check_uint, encode_name, CAR_MODELS,
-    encrypt_card, wrap_protocol_frame,
+    NPC_COUNT, PLAINTEXT_LEN, encrypt_card, wrap_protocol_frame,
     banner, status, run_cli,
 )
-from card_to_json import decode_card_to_dict, decode_tuning
+from card_to_json import decode_card_to_dict, decode_tuning, decode_bunta_levels
 import id3_timeattack as ta
 
 
@@ -48,8 +48,6 @@ _NPC_STATUS_TO_INT = {
     "defeated_stage_1": 2, "defeated": 2,
     "defeated_stage_2": 3,
 }
-
-NPC_COUNT = 31
 
 # Bit width of each tuning part (see card_to_json.decode_tuning).
 _TUNING_BITS = {name: 3 for name in TUNING_PARTS}
@@ -106,7 +104,7 @@ def encode_npc_flags(npc_details, old=bytes(8)):
             raise ValueError(f"npc_details: npc {idx!r} is not an NPC number (0-{NPC_COUNT - 1})")
         if idx in seen:
             raise ValueError(f"npc_details: npc {idx} is listed twice")
-        if st not in _NPC_STATUS_TO_INT:
+        if not isinstance(st, str) or st not in _NPC_STATUS_TO_INT:
             raise ValueError(f"npc_details: npc {idx} status {st!r} is not one of "
                              f"{list(_NPC_STATUS_TO_INT)}")
         seen.add(idx)
@@ -167,9 +165,7 @@ def encode_tuning(buf, tuning):
 def encode_bunta_levels(buf, levels):
     """Write the eight 4-bit Bunta levels in word 0xA4; levels not named
     keep their current value."""
-    a4 = le_word(buf, 0xA4)
-    current = {n: (a4 >> (i * 4)) & 0x0F for i, n in enumerate(BUNTA_LEVEL_NAMES)}
-    merged = _merge_named(current, levels, BUNTA_LEVEL_NAMES, "bunta_levels")
+    merged = _merge_named(decode_bunta_levels(buf), levels, BUNTA_LEVEL_NAMES, "bunta_levels")
     a4 = 0
     for i, n in enumerate(BUNTA_LEVEL_NAMES):
         a4 |= check_uint(merged[n], 4, f"bunta_levels {n}") << (i * 4)
@@ -180,7 +176,8 @@ def encode_time_attack(buf, ta_json):
     """Rebuild the TA bitstream and isNight flags from the JSON block.
 
     Times are written from time_raw / split_raw.  The readable strings
-    ("time", "sections", ...) are output only.  Bits after the last
+    ("time", "sections", ...) are output only.  "slots" is the full list:
+    a slot left out of it is written as "no record".  Bits after the last
     record keep their value from the card.
     """
     for key in ("recent_slots", "slots"):
@@ -250,18 +247,18 @@ def encode_card(card_json):
     (or 0 if there is no raw_hex).  Raises ValueError for any value that
     can't be stored as given.
     """
-    # Start from the original plaintext so undecoded bits are preserved.
+    # Start from the original plaintext so unused bits are preserved.
     before = None
     if "raw_hex" in card_json:
         try:
             buf = bytearray.fromhex(card_json["raw_hex"])
         except (TypeError, ValueError):
             raise ValueError("raw_hex is not a hex string") from None
-        if len(buf) != 195:
-            raise ValueError(f"raw_hex is {len(buf)} bytes; a card's plaintext is 195")
+        if len(buf) != PLAINTEXT_LEN:
+            raise ValueError(f"raw_hex is {len(buf)} bytes; a card's plaintext is {PLAINTEXT_LEN}")
         before = decode_card_to_dict(bytes(buf))
     else:
-        buf = bytearray(195)
+        buf = bytearray(PLAINTEXT_LEN)
 
     if "name" in card_json:
         buf[4:9] = encode_name(card_json["name"])

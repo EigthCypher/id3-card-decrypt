@@ -112,6 +112,10 @@ def accesses(image, wanted):
                 reg[n] = None
             elif low in (2, 9, 0xa) and op != 9:
                 reg[n] = None
+        elif group == 4 and low in (2, 3):                              # push a system register
+            reg[n] = plus(reg[n], -4)
+        elif group == 4 and low in (6, 7):                              # pop a system register
+            reg[n] = plus(reg[n], 4)
         elif group == 4 and (low in (0, 1, 4, 5, 8, 9, 0xc, 0xd) and imm not in (0x11, 0x15)):
             reg[n] = None                                               # shifts
         elif group == 0xc:

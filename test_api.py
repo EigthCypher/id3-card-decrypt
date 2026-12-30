@@ -125,7 +125,7 @@ for path in cards:
 
     missing = (DECODE_KEYS | set(id3_common.WORD_FIELDS)) - set(card)
     if missing or set(card['tuning']) != TUNING_PARTS or set(card['bunta_levels']) != BUNTA_COURSES \
-            or set(card['car']) < {'index', 'name'} or len(card['areas_beaten']) != 9:
+            or not {'index', 'name'} <= set(card['car']) or len(card['areas_beaten']) != 9:
         problems['keys'].append(label)
     if not (isinstance(card['cipher_seed'], str) and int(card['cipher_seed'], 16) == seed
             and isinstance(card['name'], str) and isinstance(card['car']['index'], int)
@@ -151,6 +151,32 @@ check(not problems['types'], 'decode_card_to_dict: promised value types %s' % pr
 check(not problems['extract'], 'extract_fields: every promised key %s' % problems['extract'])
 check(not problems['roundtrip'], 'raw_hex round trip and re-encryption are exact %s' % problems['roundtrip'])
 check(not problems['edit'], 'encode_card: edits land, partial dicts and other data kept %s' % problems['edit'])
+
+# Anything encode_card cannot store is refused with ValueError, never with
+# another exception: programs only catch that one.
+wrong_kinds = []
+if cards:
+    plain, _ = id3_common.load_and_decrypt(cards[0])
+    for key in ('name', 'raw_hex', 'car', 'tuning', 'bunta_levels', 'areas_beaten', 'npc_details', 'points',
+                'recent_slots', 'slots', 'split_raw', 'time_raw', 'slot', 'status'):
+        for value in (None, 1.5, -1, 'x', [[]], {'a': 1}):
+            card = card_to_json.decode_card_to_dict(plain)
+            card['npc_details'] = [{'npc': 0, 'status': 'encountered'}]
+            attack = card['time_attack']
+            holder = (attack if key in ('recent_slots', 'slots') else
+                      attack['slots'][0] if key in ('split_raw', 'time_raw', 'slot') else
+                      card['npc_details'][0] if key == 'status' else card)
+            holder[key] = value
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    json_to_card.encode_card(card)
+                if (key, value) != ('name', 'x'):
+                    wrong_kinds.append('%s=%r accepted' % (key, value))
+            except ValueError:
+                pass
+            except Exception as error:
+                wrong_kinds.append('%s=%r: %s' % (key, value, type(error).__name__))
+check(not wrong_kinds, 'encode_card raises ValueError for values of the wrong kind %s' % wrong_kinds)
 
 # Damaged and wrong-size files are refused with ValueError.
 damaged_ok = True

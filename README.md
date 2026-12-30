@@ -5,7 +5,7 @@ save cards, as stored by card-reader emulators.
 
 Everything here was worked out from the game's own code (the export GD-ROM,
 GDS-0033). The code comments give the ROM address each rule came from.
-`SCOPE.md` has the full findings, the open questions and a log of the work.
+`FIELD_MAP.md` says what each field means; `SCOPE.md` is the log of how it was found.
 
 Plain Python 3, no extra packages.
 
@@ -55,7 +55,7 @@ Example `show_card.py` output:
 | `id3_common.py` | Shared field layout, course and car names, card file I/O |
 | `API.md` | The library contract for programs that import these modules |
 | `FIELD_MAP.md` | What each card field means in the game |
-| `SCOPE.md` | Findings, ROM addresses, open questions, work log |
+| `SCOPE.md` | How it was found: ROM addresses and work log (history) |
 | `analysis/` | One-off research tools: an SH-4 disassembler and ROM search helpers |
 
 ## Using it as a library
@@ -76,7 +76,7 @@ environment variable.
 
 `test_cards/` holds a small sample: blank new cards, one player's three cards
 in play order, cards with many time-attack records (night, wet, Akina Snow),
-a card with story progress, and one with an unknown name character.
+a card with story progress, and one with a digit in its name (`TEST2`).
 
 Card files can be the 215-byte form the card reader sends (with its
 start/end bytes and checksum) or the bare 207-byte card body.

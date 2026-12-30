@@ -70,9 +70,15 @@ RUNTIME_MODULES = (
 # ─── paths ────────────────────────────────────────────────────────────
 
 SCRIPT_DIR   = os.path.dirname(os.path.abspath(__file__))
-# Test cards used by the batch tools: test_cards/ next to these scripts
-# (git-ignored), or wherever $ID3_TEST_CARDS points.
+# Test cards used by the batch tools: test_cards/ next to these scripts, or
+# wherever $ID3_TEST_CARDS points.
 TEST_CARDS_DIR = os.environ.get("ID3_TEST_CARDS", os.path.join(SCRIPT_DIR, "test_cards"))
+
+# ─── card sizes ───────────────────────────────────────────────────────
+
+PLAINTEXT_LEN = 195      # decrypted save data
+BODY_LEN      = 207      # encrypted: seed + save data + "SEGABHR3" marker
+FRAME_LEN     = 215      # body as sent over the serial line
 
 # ─── game constants ───────────────────────────────────────────────────
 
@@ -205,6 +211,7 @@ def check_uint(value, bits, what):
         raise ValueError(f"{what}: {value} is out of range (0-{(1 << bits) - 1})")
     return value
 
+
 # Car model index → display name, copied from the ROM table at 0x0c25fa38
 # (35 entries).  The ROM draws Roman numerals as an escape glyph,
 # ESC 'g' <n>, where n - 2 is the numeral: CIVIC SiR-II (n=4), RX-7 ∞III
@@ -330,6 +337,7 @@ NPC_NAMES = [
     "KEISUKE2", "TAKUMI2",                                   # Tsuchisaka, unlocked later
     "BUNTA",                                                 # Akina, last
 ]
+NPC_COUNT = len(NPC_NAMES)
 
 # ─── low-level helpers ────────────────────────────────────────────────
 
@@ -357,15 +365,15 @@ def load_card_body(path):
     """
     with open(path, 'rb') as f:
         data = f.read()
-    if len(data) == 215:
+    if len(data) == FRAME_LEN:
         if data[0] != 0x02 or data[213] != 0x03:
             raise ValueError(f"{path}: 215-byte file but not a card frame "
                              f"(start/end bytes {data[0]:02x}/{data[213]:02x}, expected 02/03)")
         if frame_checksum(data) != data[214]:
             raise ValueError(f"{path}: frame checksum mismatch (stored {data[214]:02x}, "
                              f"computed {frame_checksum(data):02x}); the file is damaged")
-        return data[6:6+207]
-    if len(data) == 207:
+        return data[6:6 + BODY_LEN]
+    if len(data) == BODY_LEN:
         return data
     raise ValueError(f"{path}: {len(data)} bytes; a card file is 215 (framed) or 207 (body) bytes")
 
@@ -396,10 +404,10 @@ def encrypt_card(plaintext, cipher_seed):
         [146:207] ciphertext block 2 (61 bytes)
     """
     from id3_cipher import cipher_main
-    if len(plaintext) != 195:
-        raise ValueError(f"card plaintext must be 195 bytes, got {len(plaintext)}")
+    if len(plaintext) != PLAINTEXT_LEN:
+        raise ValueError(f"card plaintext must be {PLAINTEXT_LEN} bytes, got {len(plaintext)}")
     ciphertext = cipher_main(cipher_seed, plaintext)
-    body = bytearray(207)
+    body = bytearray(BODY_LEN)
     struct.pack_into('<I', body, 0, cipher_seed)
     body[4:138]   = ciphertext[0:134]
     body[138:146] = b"SEGABHR3"
@@ -417,9 +425,9 @@ def wrap_protocol_frame(body_207):
         [213]     ETX  (0x03)
         [214]     checksum (XOR of bytes 1-213)
     """
-    if len(body_207) != 207:
-        raise ValueError(f"card body must be 207 bytes, got {len(body_207)}")
-    frame = bytearray(215)
+    if len(body_207) != BODY_LEN:
+        raise ValueError(f"card body must be {BODY_LEN} bytes, got {len(body_207)}")
+    frame = bytearray(FRAME_LEN)
     frame[0]     = 0x02                          # STX: "start of text"
     frame[1:6]   = b'\xd5\x33\x78\x30\x30'      # fixed header bytes
     frame[6:213] = body_207
@@ -491,6 +499,8 @@ def encode_name(name, length=5):
     doesn't have.
     """
     import re
+    if not isinstance(name, str):
+        raise ValueError(f"name: expected text, got {name!r}")
     out = bytearray()
     for esc, ch in re.findall(r'\\x([0-9a-fA-F]{2})|(.)', name, re.S):
         if esc:
